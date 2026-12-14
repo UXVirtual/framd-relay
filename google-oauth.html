@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Framd - returning to your photo frame</title>
+<style>
+  body { font: 17px/1.5 system-ui, sans-serif; padding: 1.5em; max-width: 40em; margin: auto; background: #111; color: #eee; }
+  a { color: #8ab4ff; word-break: break-all; }
+  .muted { color: #999; }
+</style>
+</head>
+<body>
+<!--
+  Framd Google sign-in relay. Host this file on any static HTTPS site you control (for example GitHub Pages) and
+  register its address as an "Authorized redirect URI" of your Google OAuth "Web application" client.
+
+  Google only redirects to HTTPS domains or localhost, never to a LAN address, so after the user approves access on
+  their phone Google sends them here. The tablet's LAN address travels in the OAuth "state" value
+  ("nonce~base64url(http://192.168.x.y:port)"). This page forwards the phone to that address, where Framd
+  exchanges the code and opens the Google Photos picker. The page has no server side and stores nothing. The code is
+  useless without the PKCE verifier and client secret, and both stay on the tablet.
+-->
+<h1 id="title">Returning to Framd…</h1>
+<p id="message" class="muted">Keep this phone on the same Wi‑Fi as the photo frame.</p>
+<p><a id="link" hidden>Continue to Framd</a></p>
+<script>
+'use strict';
+
+/** Returns the Framd URL to forward to, or null when the state doesn't hold a private LAN address. */
+function framdTarget(search) {
+  const params = new URLSearchParams(search);
+  const state = params.get('state') || '';
+  const tilde = state.indexOf('~');
+  if (tilde < 0) return null;
+  let base;
+  try {
+    base = atob(state.slice(tilde + 1).replace(/-/g, '+').replace(/_/g, '/'));
+  } catch (e) {
+    return null;
+  }
+  const m = /^http:\/\/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})$/.exec(base);
+  if (!m) return null;
+  const octets = m.slice(1, 5).map(Number);
+  const port = Number(m[5]);
+  if (octets.some(o => o > 255) || port < 1 || port > 65535) return null;
+  const [a, b] = octets;
+  // Only private, link-local and CGNAT ranges: never forward codes to the public internet.
+  const lan = a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31)
+      || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  if (!lan) return null;
+  return base + '/oauth/google' + (search.startsWith('?') ? search : '?' + search);
+}
+
+if (typeof document !== 'undefined') {
+  const target = framdTarget(location.search);
+  if (target) {
+    const link = document.getElementById('link');
+    link.href = target;
+    link.hidden = false;
+    location.replace(target);
+    setTimeout(() => {
+      document.getElementById('title').textContent = 'Can’t reach the photo frame?';
+      document.getElementById('message').textContent = 'Connect this phone to the same Wi‑Fi as the tablet, then tap Continue.';
+    }, 4000);
+  } else {
+    document.getElementById('title').textContent = 'Nothing to do here';
+    document.getElementById('message').textContent = 'This page only forwards Google sign-in to a Framd photo frame on your local network. Start again from the tablet.';
+  }
+}
+if (typeof module !== 'undefined') module.exports = { framdTarget };
+</script>
+</body>
+</html>
